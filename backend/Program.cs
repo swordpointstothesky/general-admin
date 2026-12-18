@@ -33,7 +33,7 @@ builder.Services.AddScoped<IAuthorizationHandler, PermissionHandler>();
 
 // ========== 3. 数据库 ==========
 builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
+    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
 // ========== 4. JWT 认证 ==========
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -62,6 +62,7 @@ builder.Services.Scan(scan => scan
 
 // ========== 6. 手动注册（不走约定的服务） ==========
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ISystemContext, SystemContext>();
 builder.Services.AddScoped<OperationLogFilter>();
 
 // ========== 7. 注册 OpenAPI 文档生成服务 ==========
@@ -82,10 +83,13 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowAll", policy =>
     {
-        policy.WithOrigins(
-                "http://localhost:5173", // 本地开发前端
-                "https://general-admin-sigma.vercel.app" // ✅ 你的 Vercel 前端域名
-              )
+        // 允许所有本机端口（Vite 端口被占用时会自动递增），生产环境只允许线上域名
+        policy.SetIsOriginAllowed(origin =>
+            {
+                if (origin == "https://general-admin-sigma.vercel.app") return true;
+                return Uri.TryCreate(origin, UriKind.Absolute, out var uri)
+                    && (uri.Host == "localhost" || uri.Host == "127.0.0.1");
+            })
               .AllowAnyMethod()
               .AllowAnyHeader()
               .AllowCredentials(); // SignalR 需要这个配置来传递认证信息
@@ -133,7 +137,8 @@ using (var scope = app.Services.CreateScope())
         db.SaveChanges();
     }
 
-    // ✅ 权限同步（程序启动时自动执行）
+    // ✅ 系统 / 权限 / 菜单同步（程序启动时自动执行）
+    await SystemSeeder.SeedAsync(db);
     await PermissionSeeder.SeedAsync(db);
     await MenuSeeder.SeedAsync(db);
 
@@ -149,19 +154,7 @@ using (var scope = app.Services.CreateScope())
         db.SaveChanges();
     }
 
-    // 4. 初始化菜单
-    if (!db.Menus.Any())
-    {
-        db.Menus.AddRange(
-            new Menu { Name = "仪表盘", Path = "/dashboard", Icon = "LayoutDashboard", SortOrder = 1 },
-            new Menu { Name = "用户管理", Path = "/users", Icon = "Users", SortOrder = 2 },
-            new Menu { Name = "角色管理", Path = "/roles", Icon = "Shield", SortOrder = 3 },
-            new Menu { Name = "操作日志", Path = "/logs", Icon = "FileText", SortOrder = 4 }
-        );
-        db.SaveChanges();
-    }
-
-    // 5. Admin 角色拥有所有菜单
+    // 4. Admin 角色拥有所有菜单
     if (!db.RoleMenus.Any(rm => rm.RoleId == adminRole.Id))
     {
         var allMenus = db.Menus.ToList();
@@ -172,7 +165,7 @@ using (var scope = app.Services.CreateScope())
         db.SaveChanges();
     }
 
-    // 6. 创建 admin 用户
+    // 5. 创建 admin 用户
     if (!db.Users.Any(u => u.Username == "admin"))
     {
         var adminUser = new User

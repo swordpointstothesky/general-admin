@@ -9,12 +9,17 @@ const api = axios.create({
     },
 });
 
-// ========== 请求拦截器：自动添加 Token ==========
+// ========== 请求拦截器：自动添加 Token 与当前系统 ==========
 api.interceptors.request.use(
     (config) => {
         const token = localStorage.getItem('token');
         if (token) {
             config.headers.Authorization = `Bearer ${token}`;
+        }
+        const systemId = localStorage.getItem('current-system-id');
+        // 0 表示「全部系统」汇总视图：不传系统上下文，后端不过滤数据
+        if (systemId && systemId !== '0') {
+            config.headers['X-System-Id'] = systemId;
         }
         return config;
     },

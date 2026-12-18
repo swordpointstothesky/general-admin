@@ -8,22 +8,32 @@ namespace GeneralAdmin.Backend.Services;
 public class RoleService : IRoleService
 {
     private readonly AppDbContext _context;
+    private readonly ISystemContext _systemContext;
 
-    public RoleService(AppDbContext context)
+    public RoleService(AppDbContext context, ISystemContext systemContext)
     {
         _context = context;
+        _systemContext = systemContext;
     }
 
     public async Task<List<RoleDto>> GetRolesAsync()
     {
-        return await _context.Roles
+        var query = _context.Roles
             .Include(r => r.RolePermissions)
             .ThenInclude(rp => rp.Permission)
+            .AsQueryable();
+
+        // 只显示全局角色和当前系统的角色
+        if (_systemContext.SystemId is int systemId)
+            query = query.Where(r => r.SystemId == null || r.SystemId == systemId);
+
+        return await query
             .Select(r => new RoleDto
             {
                 Id = r.Id,
                 Name = r.Name,
                 Description = r.Description,
+                SystemId = r.SystemId,
                 CreateTime = r.CreateTime,
                 IsActive = r.IsActive,
                 Permissions = r.RolePermissions
@@ -53,6 +63,7 @@ public class RoleService : IRoleService
             Id = role.Id,
             Name = role.Name,
             Description = role.Description,
+            SystemId = role.SystemId,
             CreateTime = role.CreateTime,
             IsActive = role.IsActive,
             Permissions = role.RolePermissions
@@ -69,13 +80,16 @@ public class RoleService : IRoleService
 
     public async Task<RoleDto> CreateRoleAsync(CreateRoleRequest request)
     {
-        if (await _context.Roles.AnyAsync(r => r.Name == request.Name))
-            throw new InvalidOperationException("角色名称已存在");
+        var systemId = request.SystemId ?? _systemContext.SystemId;
+
+        if (await _context.Roles.AnyAsync(r => r.Name == request.Name && r.SystemId == systemId))
+            throw new InvalidOperationException("该系统中角色名称已存在");
 
         var role = new Role
         {
             Name = request.Name,
             Description = request.Description,
+            SystemId = systemId,
             IsActive = true
         };
 
@@ -120,6 +134,9 @@ public class RoleService : IRoleService
         if (request.IsActive.HasValue)
             role.IsActive = request.IsActive.Value;
 
+        if (request.SystemId.HasValue)
+            role.SystemId = request.SystemId.Value;
+
         // 更新权限（先删后加）
         if (request.PermissionIds != null)
         {
@@ -157,7 +174,13 @@ public class RoleService : IRoleService
 
     public async Task<List<PermissionDto>> GetAllPermissionsAsync()
     {
-        return await _context.Permissions
+        var query = _context.Permissions.AsQueryable();
+
+        // 只返回全局权限和当前系统的权限
+        if (_systemContext.SystemId is int systemId)
+            query = query.Where(p => p.SystemId == null || p.SystemId == systemId);
+
+        return await query
             .Select(p => new PermissionDto
             {
                 Id = p.Id,

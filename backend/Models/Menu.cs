@@ -9,6 +9,10 @@ public class Menu
     public int? ParentId { get; set; }
     public Menu? Parent { get; set; }
 
+    /// <summary>所属子系统（NULL 表示所有系统通用）</summary>
+    public int? SystemId { get; set; }
+    public AppSystem? System { get; set; }
+
     [Required, MaxLength(50)]
     public string Name { get; set; } = string.Empty;
 

@@ -1,4 +1,4 @@
-﻿using GeneralAdmin.Backend.Data;
+using GeneralAdmin.Backend.Data;
 using GeneralAdmin.Backend.DTOs;
 using GeneralAdmin.Backend.Models;
 using Microsoft.EntityFrameworkCore;
@@ -8,14 +8,21 @@ namespace GeneralAdmin.Backend.Services;
 public class MenuService : IMenuService
 {
     private readonly AppDbContext _context;
+    private readonly ISystemContext _systemContext;
     private const string AdminRoleName = "Admin";   // 按项目实际改
 
-    public MenuService(AppDbContext context) => _context = context;
+    public MenuService(AppDbContext context, ISystemContext systemContext)
+    {
+        _context = context;
+        _systemContext = systemContext;
+    }
 
     // ============ 管理端：整棵树 ============
     public async Task<List<MenuDto>> GetMenuTreeAsync(string? keyword, string? type, bool? isActive)
     {
         var query = _context.Menus.AsNoTracking().AsQueryable();
+        if (_systemContext.SystemId is int systemId)
+            query = query.Where(m => m.SystemId == systemId || m.SystemId == null);
         if (!string.IsNullOrWhiteSpace(type))
             query = query.Where(m => m.Type == type);
         if (isActive is bool a)
@@ -54,6 +61,7 @@ public class MenuService : IMenuService
            {
                Id = m.Id,
                ParentId = m.ParentId,
+               SystemId = m.SystemId,
                Name = m.Name,
                Type = m.Type,
                Path = m.Path,
@@ -78,6 +86,7 @@ public class MenuService : IMenuService
     {
         Id = m.Id,
         ParentId = m.ParentId,
+        SystemId = m.SystemId,
         Name = m.Name,
         Type = m.Type,
         Path = m.Path,
@@ -108,6 +117,7 @@ public class MenuService : IMenuService
         var m = new Menu
         {
             ParentId = req.ParentId,
+            SystemId = req.SystemId ?? _systemContext.SystemId,
             Name = req.Name,
             Type = req.Type,
             Path = req.Path ?? string.Empty,
@@ -149,6 +159,7 @@ public class MenuService : IMenuService
             throw new InvalidOperationException("路由路径已被占用");
 
         m.ParentId = req.ParentId;
+        m.SystemId = req.SystemId ?? m.SystemId;
         m.Name = req.Name;
         m.Type = req.Type;
         m.Path = req.Path ?? string.Empty;
@@ -205,7 +216,24 @@ public class MenuService : IMenuService
     {
         var m = await _context.Menus.FindAsync(id);
         if (m == null) return false;
-        _context.Menus.Remove(m);
+
+        // SQL Server 自引用外键无法级联删除，手动收集所有子孙一并删除（EF 会按依赖顺序执行）
+        var all = await _context.Menus.AsNoTracking()
+            .Select(x => new { x.Id, x.ParentId }).ToListAsync();
+        var ids = new HashSet<int> { id };
+        var queue = new Queue<int>();
+        queue.Enqueue(id);
+        while (queue.Count > 0)
+        {
+            var pid = queue.Dequeue();
+            foreach (var child in all.Where(x => x.ParentId == pid))
+            {
+                if (ids.Add(child.Id)) queue.Enqueue(child.Id);
+            }
+        }
+
+        var toDelete = await _context.Menus.Where(x => ids.Contains(x.Id)).ToListAsync();
+        _context.Menus.RemoveRange(toDelete);
         await _context.SaveChangesAsync();
         return true;
     }
@@ -218,10 +246,14 @@ public class MenuService : IMenuService
 
         List<Menu> allMenus;
 
+        var currentSystemId = _systemContext.SystemId;
+
         if (isAdmin)
         {
-            allMenus = await _context.Menus.AsNoTracking()
-                .Where(m => m.IsActive)
+            var query = _context.Menus.AsNoTracking().Where(m => m.IsActive);
+            if (currentSystemId is int sid)
+                query = query.Where(m => m.SystemId == sid || m.SystemId == null);
+            allMenus = await query
                 .OrderBy(m => m.SortOrder).ThenBy(m => m.Id).ToListAsync();
         }
         else
@@ -231,9 +263,11 @@ public class MenuService : IMenuService
                 .SelectMany(ur => ur.Role.RoleMenus)
                 .Select(rm => rm.MenuId).Distinct().ToListAsync();
 
-            var granted = await _context.Menus.AsNoTracking()
-                .Where(m => m.IsActive && grantedIds.Contains(m.Id))
-                .ToListAsync();
+            var grantedQuery = _context.Menus.AsNoTracking()
+                .Where(m => m.IsActive && grantedIds.Contains(m.Id));
+            if (currentSystemId is int sid2)
+                grantedQuery = grantedQuery.Where(m => m.SystemId == sid2 || m.SystemId == null);
+            var granted = await grantedQuery.ToListAsync();
 
             // 只授权了子菜单未授权父级时，把父级链路补齐，否则侧边栏断链
             var allById = await _context.Menus.AsNoTracking().ToDictionaryAsync(x => x.Id);
@@ -253,9 +287,15 @@ public class MenuService : IMenuService
             .Select(m => m.Permission!)
             .Distinct().ToList();
 
+        // 按钮类型只用于承载权限标识，不在侧边栏展示；Visible=false 表示隐藏
+        var sidebarMenus = allMenus
+            .Where(m => m.Type != "button" && m.Visible)
+            .Where(m => currentSystemId == null || m.SystemId == null || m.SystemId == currentSystemId)
+            .ToList();
+
         return new UserMenuResponse
         {
-            Menus = BuildTree(allMenus, null),
+            Menus = BuildTree(sidebarMenus, null),
             Permissions = permissions,
             IsAdmin = isAdmin
         };
@@ -264,10 +304,11 @@ public class MenuService : IMenuService
     // ============ ✅ 新增：获取角色拥有的菜单ID集合 ============
     public async Task<List<int>> GetRoleMenuIdsAsync(int roleId)
     {
-        return await _context.RoleMenus
-            .Where(rm => rm.RoleId == roleId)
-            .Select(rm => rm.MenuId)
-            .ToListAsync();
+        var query = _context.RoleMenus.Where(rm => rm.RoleId == roleId);
+        if (_systemContext.SystemId is int sid)
+            query = query.Where(rm => rm.Menu.SystemId == sid || rm.Menu.SystemId == null);
+
+        return await query.Select(rm => rm.MenuId).ToListAsync();
     }
 
     // ============ ✅ 新增：给角色分配菜单 ============
@@ -281,10 +322,12 @@ public class MenuService : IMenuService
         using var transaction = await _context.Database.BeginTransactionAsync();
         try
         {
-            // 3. 删除该角色原有的菜单关联
-            var existingMenus = await _context.RoleMenus
-                .Where(rm => rm.RoleId == roleId)
-                .ToListAsync();
+            // 3. 只替换当前系统的菜单关联，保留其他系统已授权的菜单
+            var existingQuery = _context.RoleMenus.Where(rm => rm.RoleId == roleId);
+            if (_systemContext.SystemId is int sid)
+                existingQuery = existingQuery.Where(rm => rm.Menu.SystemId == sid || rm.Menu.SystemId == null);
+
+            var existingMenus = await existingQuery.ToListAsync();
             _context.RoleMenus.RemoveRange(existingMenus);
 
             // 4. 插入新的关联

@@ -12,6 +12,10 @@ public class Role
     public DateTime CreateTime { get; set; } = DateTime.UtcNow;
     public bool IsActive { get; set; } = true;
 
+    /// <summary>所属子系统（NULL 表示全局角色，如 Admin）</summary>
+    public int? SystemId { get; set; }
+    public AppSystem? System { get; set; }
+
     // 多对多：一个角色可以有多个用户
     public ICollection<UserRole> UserRoles { get; set; } = new List<UserRole>();
 

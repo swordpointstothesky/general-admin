@@ -2,9 +2,12 @@
 
 namespace GeneralAdmin.Backend.Models;
 
-public class OperationLog
+public class OperationLog : ISystemScoped
 {
     public long Id { get; set; }
+
+    /// <summary>所属子系统</summary>
+    public int? SystemId { get; set; }
     public int? UserId { get; set; }  // 改为可空
     public User? User { get; set; }   // 导航属性也改为可空
 

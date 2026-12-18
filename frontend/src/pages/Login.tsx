@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import api from '@/api';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -12,7 +11,6 @@ export default function Login() {
     const [password, setPassword] = useState('');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
-    const navigate = useNavigate();
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -27,7 +25,26 @@ export default function Login() {
             localStorage.setItem('token', response.data.token);
             // 触发权限更新事件
             window.dispatchEvent(new Event('permissions-update'));
-            navigate('/dashboard');
+
+            // 拉取可访问的子系统，进入第一个系统的首页
+            let homePath = '/dashboard';
+            try {
+                const systemsRes = await api.get('/api/systems/my');
+                const systems = Array.isArray(systemsRes.data) ? systemsRes.data : [];
+                const stored = Number(localStorage.getItem('current-system-id'));
+                const target = systems.find((s: any) => s.id === stored) ?? systems[0];
+                if (target) {
+                    localStorage.setItem('current-system-id', String(target.id));
+                    homePath = target.homePath || homePath;
+                } else {
+                    localStorage.removeItem('current-system-id');
+                }
+            } catch {
+                // 系统列表获取失败时退回默认首页
+            }
+            localStorage.removeItem('open-tabs');
+            // 整页跳转，确保系统上下文与菜单按新登录状态加载
+            window.location.href = homePath;
         } catch (err: any) {
             setError(err.response?.data?.message || '用户名或密码错误');
         } finally {

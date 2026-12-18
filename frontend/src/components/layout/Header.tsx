@@ -10,10 +10,12 @@ import {
     BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb';
 import { Button } from '@/components/ui/button';
-import { Search, Moon, Sun, Maximize, Globe } from 'lucide-react';
+import { Search, Moon, Sun, Maximize, Globe, ChevronDown, Check } from 'lucide-react';
+import * as LucideIcons from 'lucide-react';
 import { UserDropdown } from './UserDropdown';
 import { useSettings } from '@/contexts/SettingsContext';
 import { NotificationBell } from './NotificationBell';
+import { useSystem, ALL_SYSTEM } from '@/contexts/SystemContext';
 
 const breadcrumbMap: Record<string, string[]> = {
     '/dashboard': ['仪表盘'],
@@ -21,10 +23,21 @@ const breadcrumbMap: Record<string, string[]> = {
     '/dashboard/workplace': ['仪表盘', '工作台'],
     '/users': ['系统管理', '用户管理'],
     '/roles': ['系统管理', '角色管理'],
+    '/menus': ['系统管理', '菜单管理'],
     '/generator': ['开发工具', '代码生成器'],
     '/logs': ['日志管理', '操作日志'],
     '/students': ['业务管理', '学生管理'],
     '/teachers': ['业务管理', '老师管理'],
+    '/erp/master-data': ['业务管理', '基础资料'],
+    '/erp/purchase': ['业务管理', '采购管理'],
+    '/erp/sales': ['业务管理', '销售管理'],
+    '/erp/inventory': ['业务管理', '库存管理'],
+    '/mes/work-orders': ['生产制造', '生产工单'],
+    '/mes/equipment': ['生产制造', '设备监控'],
+    '/mes/trace': ['生产制造', '质量追溯'],
+    '/scada/realtime': ['设备监控大屏', '实时监控'],
+    '/scada/alarm': ['设备监控大屏', '报警中心'],
+    '/scada/history': ['设备监控大屏', '历史曲线'],
     '/profile': ['个人中心'],
     '/notifications': ['系统管理', '通知管理'],
 };
@@ -44,6 +57,13 @@ export function Header({ username, email, roles, onLogout, avatar }: HeaderProps
     const [searchOpen, setSearchOpen] = useState(false);
     const searchRef = useRef<HTMLDivElement>(null);
 
+    // 子系统切换
+    const { systems, currentSystem, switchSystem } = useSystem();
+    const [systemOpen, setSystemOpen] = useState(false);
+    const systemRef = useRef<HTMLDivElement>(null);
+    // 顶部固定提供「全部系统」，用于跨系统汇总查看
+    const systemOptions = [ALL_SYSTEM, ...systems];
+
     const { settings, updateSettings } = useSettings();
 
     // 判断当前是否深色
@@ -55,10 +75,19 @@ export function Header({ username, email, roles, onLogout, avatar }: HeaderProps
             if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
                 setSearchOpen(false);
             }
+            if (systemRef.current && !systemRef.current.contains(e.target as Node)) {
+                setSystemOpen(false);
+            }
         };
         document.addEventListener('mousedown', handler);
         return () => document.removeEventListener('mousedown', handler);
     }, []);
+
+    const renderSystemIcon = (name?: string | null) => {
+        if (!name) return null;
+        const IconCmp = (LucideIcons as any)[name];
+        return IconCmp ? <IconCmp className="h-4 w-4" /> : null;
+    };
 
     const toggleFullscreen = () => {
         if (document.fullscreenElement) {
@@ -83,6 +112,49 @@ export function Header({ username, email, roles, onLogout, avatar }: HeaderProps
             <div className="flex items-center gap-2">
                 <SidebarTrigger className="-ml-1" />
                 <Separator orientation="vertical" className="h-4" />
+
+                {/* 子系统切换 */}
+                {systems.length > 0 && (
+                    <div className="relative" ref={systemRef}>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 gap-1.5 px-2"
+                            onClick={() => setSystemOpen((v) => !v)}
+                            title="切换系统"
+                        >
+                            {renderSystemIcon(currentSystem?.icon)}
+                            <span className="text-sm font-medium">{currentSystem?.name || '选择系统'}</span>
+                            <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+                        </Button>
+
+                        {systemOpen && (
+                            <div className="absolute left-0 top-10 z-50 w-60 rounded-md border bg-popover p-1 text-popover-foreground shadow-md">
+                                {systemOptions.map((system) => (
+                                    <button
+                                        key={system.id}
+                                        onClick={() => {
+                                            setSystemOpen(false);
+                                            if (system.id !== currentSystem?.id) switchSystem(system.id);
+                                        }}
+                                        className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-sm hover:bg-muted"
+                                    >
+                                        {renderSystemIcon(system.icon)}
+                                        <span className="flex-1">
+                                            <span className="block font-medium">{system.name}</span>
+                                            {system.description && (
+                                                <span className="block text-xs text-muted-foreground">{system.description}</span>
+                                            )}
+                                        </span>
+                                        {system.id === currentSystem?.id && <Check className="h-4 w-4 text-primary" />}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {systems.length > 0 && <Separator orientation="vertical" className="h-4" />}
 
                 {settings.showBreadcrumb && (
                     <Breadcrumb>

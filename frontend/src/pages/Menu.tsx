@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { ChevronRight, ChevronDown, Plus, Trash2, RefreshCw, Pencil, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { usePermission } from '@/contexts/PermissionContext';
 import * as Icons from 'lucide-react'; // 动态引入图标
 
 // ====== 1. 类型定义 ======
@@ -73,6 +74,7 @@ function flattenTree(tree: MenuNode[], expanded: Set<number>, level = 0, toggle?
 
 // ====== 4. 主页面 ======
 export default function Menu() {
+    const { hasPermission } = usePermission();
     const [tree, setTree] = useState<MenuNode[]>([]);
     const [loading, setLoading] = useState(true);
     const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -144,6 +146,12 @@ export default function Menu() {
             width: '80px',
             render: v => v ? <Badge variant="default" className="font-normal">启用</Badge> : <Badge variant="destructive" className="font-normal">禁用</Badge>,
         },
+        {
+            key: 'visible',
+            title: '显示',
+            width: '70px',
+            render: v => v ? <Badge variant="outline" className="font-normal">显示</Badge> : <Badge variant="secondary" className="font-normal">隐藏</Badge>,
+        },
     ];
 
     // 操作逻辑
@@ -187,9 +195,11 @@ export default function Menu() {
                     rowKey="id"
                     showIndex
                     toolbar={
-                        <Button size="sm" onClick={() => handleOpenCreate()}>
-                            <Plus className="mr-1.5 h-4 w-4" /> 新增根菜单
-                        </Button>
+                        hasPermission('menu:create') ? (
+                            <Button size="sm" onClick={() => handleOpenCreate()}>
+                                <Plus className="mr-1.5 h-4 w-4" /> 新增根菜单
+                            </Button>
+                        ) : null
                     }
                     toolbarRight={
                         <Button size="icon" variant="ghost" className="h-8 w-8" onClick={fetchTree}>
@@ -198,17 +208,21 @@ export default function Menu() {
                     }
                     actions={row => (
                         <>
-                            {row.type === 'directory' && (
+                            {hasPermission('menu:create') && row.type === 'directory' && (
                                 <Button variant="ghost" size="sm" className="text-primary h-8 px-2" onClick={() => handleOpenCreate(row)} title="添加子菜单">
                                     <Plus className="h-3.5 w-3.5" />
                                 </Button>
                             )}
-                            <Button variant="ghost" size="sm" className="text-primary h-8 px-2" onClick={() => handleOpenEdit(row)}>
-                                <Pencil className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button variant="ghost" size="sm" className="text-destructive h-8 px-2" onClick={() => { setDeletingItem(row); setDeleteOpen(true); }}>
-                                <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
+                            {hasPermission('menu:edit') && (
+                                <Button variant="ghost" size="sm" className="text-primary h-8 px-2" onClick={() => handleOpenEdit(row)}>
+                                    <Pencil className="h-3.5 w-3.5" />
+                                </Button>
+                            )}
+                            {hasPermission('menu:delete') && (
+                                <Button variant="ghost" size="sm" className="text-destructive h-8 px-2" onClick={() => { setDeletingItem(row); setDeleteOpen(true); }}>
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                            )}
                         </>
                     )}
                 />
@@ -277,6 +291,8 @@ function MenuFormDialog({ open, onOpenChange, editingItem, presetParentId, tree,
     const handleSubmit = async () => {
         if (!form.name?.trim()) return toast.error('请填写菜单名称');
         if (form.type === 'menu' && !form.path?.trim()) return toast.error('菜单类型必须填写路由路径');
+        if (form.type === 'menu' && !form.component?.trim()) return toast.error('菜单类型必须填写组件路径');
+        if (form.type === 'button' && !form.permission?.trim()) return toast.error('按钮类型必须填写权限标识');
         
         setSubmitting(true);
         try {
@@ -372,6 +388,12 @@ function MenuFormDialog({ open, onOpenChange, editingItem, presetParentId, tree,
                     <div className="flex items-center gap-2 mt-6">
                         <Switch checked={form.isActive} onCheckedChange={v => set('isActive', v)} /> <Label>启用状态</Label>
                     </div>
+
+                    {form.type !== 'button' && (
+                        <div className="flex items-center gap-2 mt-6">
+                            <Switch checked={form.visible} onCheckedChange={v => set('visible', v)} /> <Label>侧边栏显示</Label>
+                        </div>
+                    )}
                 </div>
                 <DialogFooter>
                     <Button variant="outline" onClick={() => onOpenChange(false)}>取消</Button>

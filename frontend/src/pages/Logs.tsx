@@ -19,7 +19,7 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import { Search, Loader2, Eye, RefreshCw } from 'lucide-react';
+import { Search, Eye, RefreshCw } from 'lucide-react';
 
 // ========== 类型定义 ==========
 interface Log {

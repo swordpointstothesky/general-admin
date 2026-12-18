@@ -6,6 +6,7 @@ public class MenuDto
 {
     public int Id { get; set; }
     public int? ParentId { get; set; }
+    public int? SystemId { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Type { get; set; } = "menu";
     public string Path { get; set; } = string.Empty;
@@ -22,6 +23,9 @@ public class MenuDto
 public class CreateMenuRequest
 {
     public int? ParentId { get; set; }
+
+    /// <summary>所属系统，为空时取当前请求的系统</summary>
+    public int? SystemId { get; set; }
 
     [Required, MaxLength(50)]
     public string Name { get; set; } = string.Empty;

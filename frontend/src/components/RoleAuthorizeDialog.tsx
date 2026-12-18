@@ -24,7 +24,15 @@ interface MenuItem {
     name: string;
     path: string;
     icon: string | null;
+    type?: string;
     children: MenuItem[];
+}
+
+// 按钮类型只承载权限标识，不参与菜单访问授权
+function filterButtons(list: MenuItem[]): MenuItem[] {
+    return list
+        .filter((m) => m.type !== 'button')
+        .map((m) => ({ ...m, children: filterButtons(m.children || []) }));
 }
 
 interface RoleAuthorizeDialogProps {
@@ -60,7 +68,7 @@ export function RoleAuthorizeDialog({
         setLoading(true);
         Promise.all([
             api.get('/api/roles/permissions'), // 所有系统权限
-            api.get('/api/menus/all'),         // 所有系统菜单
+            api.get('/api/menus'),             // 所有系统菜单
             api.get(`/api/roles/${roleId}`),   // 当前角色详情（包含已选权限）
             api.get(`/api/roles/${roleId}/menus`) // 当前角色已选菜单
         ]).then(([permsRes, menusRes, roleRes, roleMenusRes]) => {
@@ -68,7 +76,7 @@ export function RoleAuthorizeDialog({
             const menus = Array.isArray(menusRes.data) ? menusRes.data : [];
             
             setPermissions(perms);
-            setAllMenus(menus);
+            setAllMenus(filterButtons(menus));
             
             // 回显已选权限和菜单
             const rolePermIds = roleRes.data.permissions.map((p: any) => p.id);

@@ -13,17 +13,17 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: 'https://localhost:7220',
+        target: 'http://localhost:5161',
         changeOrigin: true,
         secure: false,
       },
       '/uploads': {
-        target: 'https://localhost:7220',
+        target: 'http://localhost:5161',
         changeOrigin: true,
         secure: false,
       },
       '/hubs': {
-            target: 'https://localhost:7220',
+            target: 'http://localhost:5161',
             changeOrigin: true,
             secure: false,
             ws: true,   // ✅ WebSocket 代理

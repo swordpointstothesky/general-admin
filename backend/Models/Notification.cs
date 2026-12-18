@@ -2,9 +2,12 @@
 
 namespace GeneralAdmin.Backend.Models;
 
-public class Notification
+public class Notification : ISystemScoped
 {
     public long Id { get; set; }
+
+    /// <summary>所属子系统</summary>
+    public int? SystemId { get; set; }
 
     public int UserId { get; set; }
     public User User { get; set; } = null!;

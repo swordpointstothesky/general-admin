@@ -11,6 +11,10 @@ public class Permission
     public string DisplayName { get; set; } = string.Empty;
     [MaxLength(50)]
     public string? Category { get; set; }
+
+    /// <summary>所属子系统（NULL 表示所有系统通用）</summary>
+    public int? SystemId { get; set; }
+
     public DateTime CreateTime { get; set; } = DateTime.UtcNow;
 
     public ICollection<RolePermission> RolePermissions { get; set; } = new List<RolePermission>();

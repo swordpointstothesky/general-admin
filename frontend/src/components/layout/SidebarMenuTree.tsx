@@ -22,11 +22,13 @@ import {
     ChevronRight,
     BookOpen,
     Bell,
-    MessageCircle
+    MessageCircle,
+    ListTree
 } from 'lucide-react';
+import * as LucideIcons from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-// 图标映射
+// 图标映射：优先使用下方常用图标，其余按名称从 Lucide 动态解析（配合菜单管理里的自定义图标）
 const iconMap: Record<string, any> = {
     LayoutDashboard,
     Settings,
@@ -40,8 +42,14 @@ const iconMap: Record<string, any> = {
     UserCog,
     BookOpen,
     Bell,
-    MessageCircle
+    MessageCircle,
+    ListTree
 };
+
+function resolveIcon(name?: string | null) {
+    if (!name) return null;
+    return iconMap[name] || (LucideIcons as any)[name] || null;
+}
 
 interface MenuItem {
     id: number;
@@ -72,7 +80,7 @@ export function SidebarMenuTree({ menus, onNavigate }: SidebarMenuTreeProps) {
     };
 
     const renderMenuItem = (item: MenuItem) => {
-        const Icon = item.icon ? iconMap[item.icon] : null;
+        const Icon = resolveIcon(item.icon);
         const hasChildren = item.children && item.children.length > 0;
         const isActive = isMenuActive(item);
 
@@ -152,7 +160,7 @@ function CollapsibleMenuItem({
             {open && (
                 <SidebarMenuSub>
                     {item.children.map((child) => {
-                        const ChildIcon = child.icon ? iconMap[child.icon] : null;
+                        const ChildIcon = resolveIcon(child.icon);
                         const childActive = location === child.path;
 
                         return (

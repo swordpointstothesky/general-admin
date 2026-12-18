@@ -5,12 +5,17 @@ namespace GeneralAdmin.Backend.Models;
 /// <summary>
 /// Teacher
 /// </summary>
-public class Teacher
+public class Teacher : ISystemScoped
 {
     /// <summary>
     /// Id
     /// </summary>
     public int Id { get; set; }
+
+    /// <summary>
+    /// 所属子系统
+    /// </summary>
+    public int? SystemId { get; set; }
     /// <summary>
     /// Name
     /// </summary>

@@ -2,9 +2,12 @@
 
 namespace GeneralAdmin.Backend.Models;
 
-public class DictType
+public class DictType : ISystemScoped
 {
     public int Id { get; set; }
+
+    /// <summary>所属子系统</summary>
+    public int? SystemId { get; set; }
 
     [Required, MaxLength(50)]
     public string Name { get; set; } = string.Empty;

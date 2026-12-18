@@ -1,9 +1,9 @@
-﻿using System.Data;
+using System.Data;
 using System.IO.Compression;
 using System.Text;
 using Dapper;
 using GeneralAdmin.Backend.DTOs;
-using Npgsql;
+using Microsoft.Data.SqlClient;
 using Scriban;
 using Scriban.Runtime;
 
@@ -21,7 +21,7 @@ public class GeneratorService : IGeneratorService
     private IDbConnection CreateConnection()
     {
         var connStr = _configuration.GetConnectionString("DefaultConnection");
-        return new NpgsqlConnection(connStr);
+        return new SqlConnection(connStr);
     }
 
     // ================================================================
@@ -31,9 +31,9 @@ public class GeneratorService : IGeneratorService
     {
         using var conn = CreateConnection();
         const string sql = @"
-            SELECT table_name 
-            FROM information_schema.tables 
-            WHERE table_schema = 'public' 
+            SELECT table_name
+            FROM information_schema.tables
+            WHERE table_schema = 'dbo'
               AND table_type = 'BASE TABLE'
               AND table_name NOT LIKE '__EF%'
             ORDER BY table_name";
@@ -51,30 +51,30 @@ public class GeneratorService : IGeneratorService
 
         // 检查表是否存在
         var exists = await conn.ExecuteScalarAsync<int>(
-            @"SELECT COUNT(*) FROM information_schema.tables 
-              WHERE table_schema = 'public' AND table_name = @TableName",
+            @"SELECT COUNT(*) FROM information_schema.tables
+              WHERE table_schema = 'dbo' AND table_name = @TableName",
             new { TableName = tableName });
 
         if (exists == 0) return null;
 
         const string sql = @"
-            SELECT 
+            SELECT
                 c.column_name AS ColumnName,
                 c.data_type AS DataType,
                 c.is_nullable AS IsNullable,
                 c.character_maximum_length AS MaxLength,
-                CASE WHEN pk.column_name IS NOT NULL THEN TRUE ELSE FALSE END AS IsPrimaryKey
+                CAST(CASE WHEN pk.column_name IS NOT NULL THEN 1 ELSE 0 END AS BIT) AS IsPrimaryKey
             FROM information_schema.columns c
             LEFT JOIN (
                 SELECT kcu.column_name
                 FROM information_schema.table_constraints tc
                 JOIN information_schema.key_column_usage kcu
                   ON tc.constraint_name = kcu.constraint_name
-                WHERE tc.table_schema = 'public'
+                WHERE tc.table_schema = 'dbo'
                   AND tc.table_name = @TableName
                   AND tc.constraint_type = 'PRIMARY KEY'
             ) pk ON c.column_name = pk.column_name
-            WHERE c.table_schema = 'public' AND c.table_name = @TableName
+            WHERE c.table_schema = 'dbo' AND c.table_name = @TableName
             ORDER BY c.ordinal_position";
 
         var rawColumns = (await conn.QueryAsync<RawColumnInfo>(sql, new { TableName = tableName })).ToList();
@@ -106,17 +106,18 @@ public class GeneratorService : IGeneratorService
     private string GuessInputType(string dbType, string columnName)
     {
         // 布尔 → switch
-        if (dbType.Equals("boolean", StringComparison.OrdinalIgnoreCase) ||
+        if (dbType.Equals("bit", StringComparison.OrdinalIgnoreCase) ||
             dbType.Equals("bool", StringComparison.OrdinalIgnoreCase))
             return "switch";
 
         // 日期/时间 → date
-        if (dbType.Contains("timestamp") || dbType == "date" || dbType == "time")
+        if (dbType.Contains("date") || dbType.Contains("time"))
             return "date";
 
         // 数字 → number
         if (dbType.Contains("int") || dbType.Contains("numeric") ||
-            dbType.Contains("decimal") || dbType.Contains("float") || dbType.Contains("real"))
+            dbType.Contains("decimal") || dbType.Contains("float") ||
+            dbType.Contains("real") || dbType.Contains("money"))
             return "number";
 
         // 名字里带 image/photo/avatar/pic → image
@@ -257,25 +258,24 @@ public class GeneratorService : IGeneratorService
     }
 
     // ================================================================
-    //  6. 类型映射：PostgreSQL → C#
+    //  6. 类型映射：SQL Server → C#
     // ================================================================
     private string MapToCSharpType(string dbType, bool isNullable)
     {
         var type = dbType.ToLower() switch
         {
-            "integer" or "int4" => "int",
-            "bigint" or "int8" => "long",
-            "smallint" or "int2" => "short",
-            "numeric" or "decimal" => "decimal",
-            "real" or "float4" => "float",
-            "double precision" or "float8" => "double",
-            "boolean" or "bool" => "bool",
-            "timestamp with time zone" or "timestamp" or "timestamptz" => "DateTime",
+            "int" => "int",
+            "bigint" => "long",
+            "smallint" => "short",
+            "tinyint" => "byte",
+            "decimal" or "numeric" or "money" or "smallmoney" => "decimal",
+            "real" => "float",
+            "float" => "double",
+            "bit" => "bool",
+            "datetime" or "datetime2" or "smalldatetime" or "datetimeoffset" => "DateTime",
             "date" => "DateOnly",
             "time" => "TimeOnly",
-            "uuid" => "Guid",
-            "text" or "character varying" or "varchar" => "string",
-            "json" or "jsonb" => "string",
+            "uniqueidentifier" => "Guid",
             _ => "string"
         };
 
@@ -289,15 +289,15 @@ public class GeneratorService : IGeneratorService
     }
 
     // ================================================================
-    //  7. 类型映射：PostgreSQL → TypeScript
+    //  7. 类型映射：SQL Server → TypeScript
     // ================================================================
     private string MapToTsType(string dbType)
     {
         return dbType.ToLower() switch
         {
-            "integer" or "int4" or "bigint" or "int8" or "smallint" or "int2" => "number",
-            "numeric" or "decimal" or "real" or "float4" or "double precision" or "float8" => "number",
-            "boolean" or "bool" => "boolean",
+            "int" or "bigint" or "smallint" or "tinyint" => "number",
+            "decimal" or "numeric" or "money" or "smallmoney" or "real" or "float" => "number",
+            "bit" => "boolean",
             _ => "string"
         };
     }

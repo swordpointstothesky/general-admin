@@ -16,12 +16,25 @@ public static class PermissionSeeder
         var existing = await db.Permissions.ToListAsync();
         var existingNames = existing.Select(p => p.Name).ToHashSet();
 
+        // 权限归属系统：按分类映射，未列出的一律归平台管理
+        var systemIds = await db.AppSystems.AsNoTracking()
+            .ToDictionaryAsync(s => s.Code, s => s.Id);
+
+        int? ResolveSystemId(string? category)
+        {
+            var code = category != null && PermissionDefinitions.CategorySystemMap.TryGetValue(category, out var mapped)
+                ? mapped
+                : SystemDefinitions.Platform;
+            return systemIds.TryGetValue(code, out var id) ? id : null;
+        }
+
         var added = 0;
         var updated = 0;
 
         foreach (var def in definitions)
         {
             var perm = existing.FirstOrDefault(p => p.Name == def.Name);
+            var systemId = ResolveSystemId(def.Category);
             if (perm == null)
             {
                 // 新增
@@ -30,16 +43,18 @@ public static class PermissionSeeder
                     Name = def.Name,
                     DisplayName = def.DisplayName,
                     Category = def.Category,
+                    SystemId = systemId,
                 });
                 added++;
             }
             else
             {
-                // 更新显示名或分类（如果变了）
-                if (perm.DisplayName != def.DisplayName || perm.Category != def.Category)
+                // 更新显示名、分类或归属系统（如果变了）
+                if (perm.DisplayName != def.DisplayName || perm.Category != def.Category || perm.SystemId != systemId)
                 {
                     perm.DisplayName = def.DisplayName;
                     perm.Category = def.Category;
+                    perm.SystemId = systemId;
                     updated++;
                 }
             }

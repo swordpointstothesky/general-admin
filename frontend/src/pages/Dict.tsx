@@ -105,7 +105,10 @@ export default function Dict() {
         try {
             const res = await api.get('/api/dict/tree');
             setTree(res.data);
-            setExpanded(new Set(res.data.map((n: DictTreeNode) => n.id)));
+            // 默认展开全部节点，菜单与字典一目了然
+            const collectIds = (nodes: DictTreeNode[]): string[] =>
+                nodes.flatMap((n) => [n.id, ...collectIds(n.children || [])]);
+            setExpanded(new Set(collectIds(res.data)));
         } catch {
             toast.error('加载字典树失败');
         } finally {
@@ -242,6 +245,15 @@ export default function Dict() {
                             onClick={(e) => { e.stopPropagation(); handleOpenCreateType(node.menuId!); }}
                             className="p-0.5 opacity-0 group-hover:opacity-100 hover:bg-background rounded"
                             title="在此菜单下新增字典"
+                        >
+                            <Plus className="h-3 w-3" />
+                        </button>
+                    )}
+                    {node.type === 'group' && (
+                        <button
+                            onClick={(e) => { e.stopPropagation(); handleOpenCreateType(0); }}
+                            className="p-0.5 opacity-0 group-hover:opacity-100 hover:bg-background rounded"
+                            title="新增通用字典"
                         >
                             <Plus className="h-3 w-3" />
                         </button>
@@ -405,6 +417,7 @@ export default function Dict() {
                 <div className="w-72 rounded-lg bg-background ring-1 ring-border shadow-sm flex flex-col overflow-hidden">
                     <div className="flex items-center justify-between px-4 py-3 border-b shrink-0">
                         <span className="font-medium text-sm">字典目录</span>
+                        <span className="text-xs text-muted-foreground">悬停菜单 / 通用，点击 + 新增</span>
                     </div>
 
                     <div className="flex-1 overflow-auto p-2">
@@ -414,9 +427,9 @@ export default function Dict() {
                             </div>
                         ) : tree.length === 0 ? (
                             <div className="text-center py-8 px-4">
-                                <p className="text-sm text-muted-foreground mb-2">暂无字典</p>
+                                <p className="text-sm text-muted-foreground mb-2">暂无菜单</p>
                                 <p className="text-xs text-muted-foreground">
-                                    鼠标悬停菜单节点，点击 + 新增
+                                    请先在菜单管理中创建菜单
                                 </p>
                             </div>
                         ) : (

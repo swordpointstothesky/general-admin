@@ -8,10 +8,12 @@ namespace GeneralAdmin.Backend.Services;
 public class DictService : IDictService
 {
     private readonly AppDbContext _context;
+    private readonly ISystemContext _systemContext;
 
-    public DictService(AppDbContext context)
+    public DictService(AppDbContext context, ISystemContext systemContext)
     {
         _context = context;
+        _systemContext = systemContext;
     }
 
     // ================================================================
@@ -19,9 +21,12 @@ public class DictService : IDictService
     // ================================================================
     public async Task<List<DictTreeNodeDto>> GetDictTreeAsync()
     {
-        // 1. 加载所有激活的菜单
-        var menus = await _context.Menus
-            .Where(m => m.IsActive)
+        // 1. 加载当前系统可见的激活菜单
+        var menuQuery = _context.Menus.Where(m => m.IsActive);
+        if (_systemContext.SystemId is int systemId)
+            menuQuery = menuQuery.Where(m => m.SystemId == systemId || m.SystemId == null);
+
+        var menus = await menuQuery
             .OrderBy(m => m.SortOrder)
             .ToListAsync();
 
@@ -37,21 +42,18 @@ public class DictService : IDictService
             .GroupBy(d => d.MenuId!.Value)
             .ToDictionary(g => g.Key, g => g.ToList());
 
-        // 4. 递归构建菜单树（只保留自己或后代有字典的菜单）
-        var tree = BuildMenuTree(menus, null, dictsByMenu, out _);
+        // 4. 构建菜单树（展示当前系统的全部菜单，便于把字典挂到任意菜单下）
+        var tree = BuildMenuTree(menus, null, dictsByMenu);
 
-        // 5. 添加"通用字典"分组
+        // 5. 始终添加"通用字典"分组（即使为空，也提供新增入口）
         var commonDicts = dicts.Where(d => !d.MenuId.HasValue).ToList();
-        if (commonDicts.Count > 0)
+        tree.Add(new DictTreeNodeDto
         {
-            tree.Add(new DictTreeNodeDto
-            {
-                Id = "group-common",
-                Type = "group",
-                Name = "通用字典",
-                Children = commonDicts.Select(ToDictNode).ToList()
-            });
-        }
+            Id = "group-common",
+            Type = "group",
+            Name = "通用字典",
+            Children = commonDicts.Select(ToDictNode).ToList()
+        });
 
         return tree;
     }
@@ -59,10 +61,8 @@ public class DictService : IDictService
     private List<DictTreeNodeDto> BuildMenuTree(
         List<Menu> allMenus,
         int? parentId,
-        Dictionary<int, List<DictType>> dictsByMenu,
-        out bool hasDict)
+        Dictionary<int, List<DictType>> dictsByMenu)
     {
-        hasDict = false;
         var result = new List<DictTreeNodeDto>();
 
         var children = allMenus
@@ -72,31 +72,26 @@ public class DictService : IDictService
 
         foreach (var menu in children)
         {
-            var childNodes = BuildMenuTree(allMenus, menu.Id, dictsByMenu, out var childHasDict);
+            var childNodes = BuildMenuTree(allMenus, menu.Id, dictsByMenu);
 
             var ownDicts = dictsByMenu.TryGetValue(menu.Id, out var list)
                 ? list.Select(ToDictNode).ToList()
                 : new List<DictTreeNodeDto>();
 
-            if (ownDicts.Count > 0 || childHasDict)
+            var node = new DictTreeNodeDto
             {
-                hasDict = true;
+                Id = $"menu-{menu.Id}",
+                Type = "menu",
+                Name = menu.Name,
+                MenuId = menu.Id,
+                Children = new List<DictTreeNodeDto>()
+            };
 
-                var node = new DictTreeNodeDto
-                {
-                    Id = $"menu-{menu.Id}",
-                    Type = "menu",
-                    Name = menu.Name,
-                    MenuId = menu.Id,
-                    Children = new List<DictTreeNodeDto>()
-                };
+            // 字典在前，子菜单在后
+            node.Children.AddRange(ownDicts);
+            node.Children.AddRange(childNodes);
 
-                // 字典在前，子菜单在后
-                node.Children.AddRange(ownDicts);
-                node.Children.AddRange(childNodes);
-
-                result.Add(node);
-            }
+            result.Add(node);
         }
 
         return result;
@@ -158,8 +153,9 @@ public class DictService : IDictService
 
     public async Task<DictTypeDto> CreateDictTypeAsync(CreateDictTypeRequest request)
     {
-        if (await _context.DictTypes.AnyAsync(d => d.Name == request.Name))
-            throw new InvalidOperationException("字典编码已存在");
+        var currentSystemId = _systemContext.SystemId;
+        if (await _context.DictTypes.AnyAsync(d => d.Name == request.Name && d.SystemId == currentSystemId))
+            throw new InvalidOperationException("当前系统中字典编码已存在");
 
         var type = new DictType
         {
