@@ -7,6 +7,7 @@ public class RoleDto
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
+    public int? SystemId { get; set; }
     public DateTime CreateTime { get; set; }
     public bool IsActive { get; set; }
     public List<PermissionDto> Permissions { get; set; } = new();
@@ -29,6 +30,9 @@ public class CreateRoleRequest
     [MaxLength(200)]
     public string? Description { get; set; }
 
+    /// <summary>所属系统，为空时取当前请求的系统</summary>
+    public int? SystemId { get; set; }
+
     public List<int> PermissionIds { get; set; } = new();
 }
 
@@ -37,6 +41,7 @@ public class UpdateRoleRequest
     public string? Name { get; set; }
     public string? Description { get; set; }
     public bool? IsActive { get; set; }
+    public int? SystemId { get; set; }
     public List<int> PermissionIds { get; set; } = new();
 }
 
